@@ -1,0 +1,171 @@
+name: Build ZWRT f7005mv3 firmware
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - '.github/workflows/build-firmware.yml'
+      - 'build-config/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-f7005mv3-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build f7005mv3 + all optional plugins
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free up disk space
+        run: |
+          echo "=== disk before ==="
+          df -h /
+          sudo rm -rf /usr/local/lib/android \
+                      /usr/share/dotnet \
+                      /opt/ghc \
+                      /usr/local/.ghcup \
+                      /usr/local/share/powershell \
+                      /usr/share/swift \
+                      /opt/hostedtoolcache/CodeQL \
+                      /usr/local/lib/node_modules \
+                      /opt/pipx
+          sudo apt-get clean -y
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          echo "=== disk after ==="
+          df -h /
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bison flex gawk gettext git libncurses-dev libssl-dev \
+            zlib1g-dev unzip rsync swig python3 python3-setuptools python3-pyelftools \
+            file wget curl ca-certificates device-tree-compiler clang lld llvm libelf-dev \
+            cmake ninja-build pkgconf libtool autoconf automake zstd libzstd-dev xz-utils \
+            squashfs-tools qemu-utils upx-ucl vim-common gcc-multilib g++-multilib
+          # Optional / possibly-renamed packages: failure is non-fatal
+          sudo apt-get install -y --no-install-recommends \
+            libc6-dev-i386 genisoimage python3-distutils python3-docutils 2>/dev/null || true
+          echo "=== toolchain versions ==="
+          gcc --version | head -1
+          make --version | head -1
+          python3 --version
+
+      - name: Update and install feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Configure build (f7005mv3 + all optional plugins)
+        run: |
+          cat > .config <<'EOF'
+          CONFIG_TARGET_zte=y
+          CONFIG_TARGET_zte_zx279133=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3=y
+          CONFIG_PACKAGE_zte-audit=y
+          CONFIG_PACKAGE_luci-app-zte-audit=y
+          CONFIG_PACKAGE_zmeshd-ir=y
+          CONFIG_PACKAGE_zmeshd=y
+          CONFIG_PACKAGE_zmesh-ctl=y
+          CONFIG_PACKAGE_luci-app-zmesh=y
+          CONFIG_PACKAGE_zmesh-mod-easymesh=y
+          CONFIG_PACKAGE_zmesh-mod-tplink-tpds=y
+          CONFIG_PACKAGE_zmesh-mod-zte-oem=y
+          CONFIG_PACKAGE_zmesh-mod-zml2=y
+          CONFIG_PACKAGE_zmesh-mod-zmesh-ext=y
+          CONFIG_PACKAGE_zmesh-mod-owrt-ubus=y
+          CONFIG_PACKAGE_zmesh-mod-aimesh=y
+          CONFIG_PACKAGE_zmesh-mod-xxeasymesh=y
+          CONFIG_PACKAGE_luci-app-zte-iptv=y
+          CONFIG_PACKAGE_zte-iptv-omcproxy=y
+          CONFIG_PACKAGE_zte-iptv-msd=y
+          CONFIG_PACKAGE_luci-app-prism=y
+          CONFIG_PACKAGE_luci-app-flowproxy=y
+          CONFIG_PACKAGE_luci-app-lumen=y
+          CONFIG_PACKAGE_dae=y
+          CONFIG_PACKAGE_dae-geoip=y
+          CONFIG_PACKAGE_dae-geosite=y
+          CONFIG_PACKAGE_mcfast=y
+          CONFIG_PACKAGE_fwupdate=y
+          CONFIG_PACKAGE_luci-app-fwupdate=y
+          CONFIG_PACKAGE_luci-app-lxc=y
+          CONFIG_PACKAGE_luci-theme-aerowrt=y
+          EOF
+          make defconfig
+
+      - name: Verify target and optional plugins are enabled
+        run: |
+          FAIL=0
+          echo "=== target ==="
+          grep -q "^CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3=y$" .config && echo "[OK]   zte_f7005mv3" || { echo "[MISS] zte_f7005mv3"; FAIL=1; }
+          echo "=== optional plugins ==="
+          for pkg in \
+            zte-audit luci-app-zte-audit \
+            zmeshd-ir zmeshd zmesh-ctl luci-app-zmesh \
+            zmesh-mod-easymesh zmesh-mod-tplink-tpds zmesh-mod-zte-oem \
+            zmesh-mod-zml2 zmesh-mod-zmesh-ext zmesh-mod-owrt-ubus \
+            zmesh-mod-aimesh zmesh-mod-xxeasymesh \
+            luci-app-zte-iptv zte-iptv-omcproxy zte-iptv-msd \
+            luci-app-prism luci-app-flowproxy luci-app-lumen \
+            dae dae-geoip dae-geosite mcfast \
+            fwupdate luci-app-fwupdate luci-app-lxc luci-theme-aerowrt ; do
+            if grep -q "^CONFIG_PACKAGE_${pkg}=y$" .config; then
+              echo "[OK]   ${pkg}"
+            else
+              echo "[MISS] ${pkg}"
+              FAIL=1
+            fi
+          done
+          if [ "$FAIL" -ne 0 ]; then
+            echo "::error::Some optional plugins were not enabled (see [MISS] above)"
+            exit 1
+          fi
+          echo "All 33 optional plugin entries verified enabled."
+
+      - name: Download sources
+        run: |
+          make download -j"$(nproc)" || make download -j"$(nproc)"
+
+      - name: Build firmware
+        run: |
+          make -j"$(nproc)"
+
+      - name: Inspect build output
+        run: |
+          echo "=== artifacts ==="
+          ls -lh bin/targets/zte/zx279133/ || true
+          echo "=== disk usage ==="
+          df -h /
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: zwrt-f7005mv3-firmware
+          path: |
+            bin/targets/zte/zx279133/*.bin
+            bin/targets/zte/zx279133/*.itb
+            bin/targets/zte/zx279133/sha256sums
+          if-no-files-found: error
+
+      - name: Publish release with firmware
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="f7005mv3-$(date +%Y%m%d-%H%M%S)"
+          gh release create "$TAG" \
+            --repo "${{ github.repository }}" \
+            --title "ZWRT f7005mv3 firmware (all optional plugins)" \
+            --notes "自动云编译产物：中兴 ZXHN F7005MV3 固件，含全部可选插件。" \
+            bin/targets/zte/zx279133/*.bin \
+            bin/targets/zte/zx279133/*.itb \
+            bin/targets/zte/zx279133/sha256sums \
+            || echo "::warning::release publish skipped (files missing or duplicate tag)"
