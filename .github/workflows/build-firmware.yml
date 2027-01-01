@@ -99,6 +99,10 @@ jobs:
           CONFIG_PACKAGE_luci-app-fwupdate=y
           CONFIG_PACKAGE_luci-app-lxc=y
           CONFIG_PACKAGE_luci-theme-aerowrt=y
+          # --- 依赖修复：dae 需要内核 XDP sockets 支持 ---
+          CONFIG_KERNEL_XDP_SOCKETS=y
+          # --- 依赖修复：luci-app-lxc 在 tar 启用 xz 时需 xz-utils ---
+          CONFIG_PACKAGE_xz-utils=y
           EOF
           make defconfig
 
