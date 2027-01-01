@@ -193,15 +193,20 @@ jobs:
           # 限制 ccache 缓存上限，避免缓存目录无限膨胀
           export CCACHE_MAXSIZE=4G
           # --- 补丁：zmesh 的 -Werror 在 GCC 14 下会拦截两类警告 ---
-          # 1) -Wformat-truncation（proto_tplink_tpds.c snprintf 缓冲区保守估计超限）
-          # 2) -Wframe-larger-than（proto_tplink_tpds.c tp_handle_vendor_sub 栈帧 1616B>1408B）
-          # 不同 GCC 版本可能触发不同警告，故整体降级 -Werror -> -Wno-error（本地 gcc-14 已验证全部源文件通过）
-          sed -i 's/-Werror/-Wno-error/' package/fxfall/zmesh/zmesh/Makefile
-          echo "=== patched zmesh TARGET_CFLAGS ==="
-          grep -n "TARGET_CFLAGS +=" package/fxfall/zmesh/zmesh/Makefile
+          # 整体降级 -Werror -> -Wno-error，并用 g 标志替换所有出现
+          sed -i 's/-Werror/-Wno-error/g' package/fxfall/zmesh/zmesh/Makefile
+          echo "=== patched zmesh TARGET_CFLAGS ===" | tee /tmp/zmesh-patch.txt
+          grep -n "TARGET_CFLAGS +=" package/fxfall/zmesh/zmesh/Makefile | tee -a /tmp/zmesh-patch.txt
+          if grep -q -- "-Werror" package/fxfall/zmesh/zmesh/Makefile; then
+            echo "::warning::Makefile 里仍有 -Werror 残留（sed 未完全生效）" | tee -a /tmp/zmesh-patch.txt
+          fi
           df -h / | tail -2
           # 降并行度到 -j2，避免磁盘峰值与内存不足
-          make -j2 2>&1 | tee /tmp/build.log
+          if ! make -j2 2>&1 | tee /tmp/build.log; then
+            echo "=== 主构建失败，verbose 单独重编 zmesh 获取详细错误 ==="
+            make package/fxfall/zmesh/zmesh/compile V=s -j1 2>&1 | tee /tmp/zmesh-verbose.log | tail -400 || true
+            exit 1
+          fi
           df -h / | tail -2
           echo "=== ccache stats ==="
           ./staging_dir/host/bin/ccache -s || ccache -s || true
@@ -231,13 +236,25 @@ jobs:
           tail -n 300 /tmp/build.log || true
           mkdir -p build-diagnostics
           tail -n 600 /tmp/build.log > build-diagnostics/failure-log.txt || true
+          # zmesh 补丁验证结果 + verbose 详细错误日志
+          cp /tmp/zmesh-patch.txt build-diagnostics/zmesh-patch.txt 2>/dev/null || true
+          if [ -s /tmp/zmesh-verbose.log ]; then
+            tail -n 600 /tmp/zmesh-verbose.log > build-diagnostics/zmesh-verbose.txt
+            echo "=== zmesh verbose 末尾 120 行 ==="
+            tail -n 120 /tmp/zmesh-verbose.log
+          fi
           # 提取关键错误行，避免并行输出乱序 + tail 截断漏掉真正报错
           grep -n -E "error:|Error [0-9]|fatal error|failed to build|No space left|Killed|collect2: error|undefined reference|frame-larger|truncation|Werror" /tmp/build.log > build-diagnostics/failure-errors.txt || true
+          if [ -s /tmp/zmesh-verbose.log ]; then
+            grep -n -E "error:|Error|fatal|undefined reference|frame-larger|truncation|warning:" /tmp/zmesh-verbose.log >> build-diagnostics/failure-errors.txt || true
+          fi
           echo "=== extracted error lines ==="
           cat build-diagnostics/failure-errors.txt || true
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f build-diagnostics/failure-log.txt build-diagnostics/failure-errors.txt
+          git add -f build-diagnostics/failure-log.txt build-diagnostics/failure-errors.txt || true
+          [ -f build-diagnostics/zmesh-patch.txt ] && git add -f build-diagnostics/zmesh-patch.txt
+          [ -f build-diagnostics/zmesh-verbose.txt ] && git add -f build-diagnostics/zmesh-verbose.txt
           git commit -m "ci: attach build failure log" || echo "nothing to commit"
           git push origin "HEAD:master" || echo "::warning::push of failure log failed"
 
