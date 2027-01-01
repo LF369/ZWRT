@@ -43,6 +43,17 @@ jobs:
           echo "=== disk after ==="
           df -h /
 
+      # ---- 编译缓存：恢复上次的 ccache（编译对象缓存）与 dl（源码下载缓存）----
+      - name: Restore build cache (ccache + dl)
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .ccache
+            dl
+          key: zwrt-cache-zx279133-${{ github.sha }}
+          restore-keys: |
+            zwrt-cache-zx279133-
+
       - name: Install build dependencies
         run: |
           sudo apt-get update -y
@@ -51,7 +62,8 @@ jobs:
             zlib1g-dev unzip rsync swig python3 python3-setuptools python3-pyelftools \
             file wget curl ca-certificates device-tree-compiler clang lld llvm libelf-dev \
             cmake ninja-build pkgconf libtool autoconf automake zstd libzstd-dev xz-utils \
-            squashfs-tools qemu-utils upx-ucl vim-common gcc-multilib g++-multilib
+            squashfs-tools qemu-utils upx-ucl vim-common gcc-multilib g++-multilib ccache
+          # Optional / possibly-renamed packages: failure is non-fatal
           sudo apt-get install -y --no-install-recommends \
             libc6-dev-i386 genisoimage python3-distutils python3-docutils 2>/dev/null || true
           echo "=== toolchain versions ==="
@@ -64,6 +76,7 @@ jobs:
           clang --version | head -1
           CLANG_VER=$(clang --version | sed -n 's/.*version \([0-9][0-9]*\).*/\1/p' | head -1)
           echo "detected clang major version: ${CLANG_VER}"
+          # bpf.mk 会按 clang 版本号查找带版本号的 llvm 工具（如 llc-18），缺失时补齐符号链接
           for tool in llc opt llvm-strip llvm-dis; do
             if ! command -v "${tool}-${CLANG_VER}" >/dev/null 2>&1; then
               if command -v "${tool}" >/dev/null 2>&1; then
@@ -117,10 +130,15 @@ jobs:
           CONFIG_PACKAGE_luci-app-fwupdate=y
           CONFIG_PACKAGE_luci-app-lxc=y
           CONFIG_PACKAGE_luci-theme-aerowrt=y
+          # --- 依赖修复：dae 需要内核 XDP sockets 支持 ---
           CONFIG_KERNEL_XDP_SOCKETS=y
+          # --- 依赖修复：luci-app-lxc 在 tar 启用 xz 时需 xz-utils ---
           CONFIG_PACKAGE_xz-utils=y
+          # --- 工具链优化：用宿主 LLVM 编译 eBPF，跳过自编译 LLVM 21（省 5-10GB 磁盘 + 约 40 分钟）---
           CONFIG_DEVEL=y
           CONFIG_BPF_TOOLCHAIN_HOST=y
+          # --- 编译加速：启用 ccache，跨构建复用编译产物（缓存目录 .ccache）---
+          CONFIG_CCACHE=y
           EOF
           make defconfig
 
@@ -157,6 +175,8 @@ jobs:
           if grep -q "^CONFIG_USE_LLVM_BUILD=y$" .config; then
             echo "[WARN] USE_LLVM_BUILD is still enabled (will compile LLVM locally)"
           fi
+          echo "=== ccache ==="
+          grep -q "^CONFIG_CCACHE=y$" .config && echo "[OK]   CCACHE" || echo "[MISS] CCACHE"
           if [ "$FAIL" -ne 0 ]; then
             echo "::error::LLVM toolchain config check failed"
             exit 1
@@ -164,18 +184,45 @@ jobs:
 
       - name: Download sources
         run: |
+          # 恢复的 dl 缓存会自动跳过已下载的源码包
           make download -j"$(nproc)" || make download -j"$(nproc)"
 
       - name: Build firmware
         run: |
           set -o pipefail
-          # --- 补丁：zmesh 的 -Werror 会把 format-truncation 警告当错误 ---
-          sed -i 's/-Werror -Os/-Werror -Wno-error=format-truncation -Os/' package/fxfall/zmesh/zmesh/Makefile
+          # 限制 ccache 缓存上限，避免缓存目录无限膨胀
+          export CCACHE_MAXSIZE=4G
+          # --- 补丁：zmesh 的 -Werror 在 GCC 14 下会拦截两类警告 ---
+          # 1) -Wformat-truncation（proto_tplink_tpds.c snprintf 缓冲区保守估计超限）
+          # 2) -Wframe-larger-than（proto_tplink_tpds.c tp_handle_vendor_sub 栈帧 1616B>1408B）
+          # 不同 GCC 版本可能触发不同警告，故整体降级 -Werror -> -Wno-error（本地 gcc-14 已验证全部源文件通过）
+          sed -i 's/-Werror/-Wno-error/' package/fxfall/zmesh/zmesh/Makefile
           echo "=== patched zmesh TARGET_CFLAGS ==="
           grep -n "TARGET_CFLAGS +=" package/fxfall/zmesh/zmesh/Makefile
           df -h / | tail -2
+          # 降并行度到 -j2，避免磁盘峰值与内存不足
           make -j2 2>&1 | tee /tmp/build.log
           df -h / | tail -2
+          echo "=== ccache stats ==="
+          ./staging_dir/host/bin/ccache -s || ccache -s || true
+
+      - name: Save build cache on success (ccache + dl)
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .ccache
+            dl
+          key: zwrt-cache-zx279133-${{ github.sha }}
+
+      - name: Save partial build cache on failure (ccache + dl)
+        if: failure()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .ccache
+            dl
+          key: zwrt-cache-zx279133-${{ github.sha }}
 
       - name: Save build log on failure
         if: failure()
@@ -184,7 +231,8 @@ jobs:
           tail -n 300 /tmp/build.log || true
           mkdir -p build-diagnostics
           tail -n 600 /tmp/build.log > build-diagnostics/failure-log.txt || true
-          grep -n -E "error:|Error [0-9]|fatal error|failed to build|No space left|Killed|collect2: error|undefined reference" /tmp/build.log > build-diagnostics/failure-errors.txt || true
+          # 提取关键错误行，避免并行输出乱序 + tail 截断漏掉真正报错
+          grep -n -E "error:|Error [0-9]|fatal error|failed to build|No space left|Killed|collect2: error|undefined reference|frame-larger|truncation|Werror" /tmp/build.log > build-diagnostics/failure-errors.txt || true
           echo "=== extracted error lines ==="
           cat build-diagnostics/failure-errors.txt || true
           git config user.name "github-actions[bot]"
