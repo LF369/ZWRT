@@ -1,0 +1,2 @@
+=== patched zmesh TARGET_CFLAGS ===
+162:TARGET_CFLAGS += -std=gnu11 -Wall -Wextra -Wno-error -Os -Wframe-larger-than=1408

@@ -52,6 +52,7 @@ make[2]: Leaving directory '/home/runner/work/ZWRT/ZWRT/scripts/config'
  make[3] -C tools/bc compile
  make[3] -C tools/util-linux compile
  make[3] -C tools/elfutils compile
+ make[3] -C tools/erofs-utils compile
  make[3] -C tools/findutils compile
  make[3] -C tools/mkimage compile
  make[3] -C tools/mtd-utils compile
@@ -59,7 +60,6 @@ make[2]: Leaving directory '/home/runner/work/ZWRT/ZWRT/scripts/config'
  make[3] -C tools/quilt compile
  make[3] -C tools/mpfr compile
  make[3] -C tools/e2fsprogs compile
- make[3] -C tools/erofs-utils compile
  make[3] -C tools/mpc compile
  make[2] toolchain/compile
  make[3] -C toolchain/gdb compile
@@ -75,8 +75,8 @@ make[2]: Leaving directory '/home/runner/work/ZWRT/ZWRT/scripts/config'
  make[2] package/compile
  make[3] diffconfig buildversion feedsversion
  make[3] -C package/utils/lua host-compile
- make[4] scripts/config/conf
  make[3] -C package/libs/ncurses host-compile
+ make[4] scripts/config/conf
  make[3] -C package/system/fwtool host-compile
  make[3] -C package/libs/libjson-c host-compile
  make[3] -C package/system/usign host-compile
@@ -112,6 +112,7 @@ make[2]: Leaving directory '/home/runner/work/ZWRT/ZWRT/scripts/config'
  make[3] -C package/system/ca-certificates compile
  make[3] -C feeds/packages/libs/nghttp2 compile
  make[3] -C feeds/packages/libs/expat compile
+ make[3] -C feeds/packages/lang/python/python-flit-core host-compile
  make[3] -C feeds/packages/libs/libffi compile
  make[3] -C feeds/packages/libs/libical compile
  make[3] -C feeds/packages/libs/gdbm compile
@@ -149,7 +150,7 @@ make[2]: Leaving directory '/home/runner/work/ZWRT/ZWRT/scripts/config'
  make[3] -C package/libs/openssl compile
  make[3] -C feeds/packages/utils/acl compile
  make[3] -C feeds/packages/utils/dbus compile
- make[3] -C feeds/packages/lang/python/python-flit-core host-compile
+ make[3] -C feeds/packages/lang/python/python-installer host-compile
  make[3] -C feeds/packages/libs/glib2 compile
  make[3] -C package/libs/readline compile
  make[3] -C feeds/packages/libs/sqlite3 compile
@@ -168,7 +169,8 @@ make[2]: Leaving directory '/home/runner/work/ZWRT/ZWRT/scripts/config'
  make[3] -C package/libs/ustream-ssl compile
  make[3] -C package/network/config/gre compile
  make[3] -C feeds/packages/net/curl compile
- make[3] -C feeds/packages/lang/python/python-installer host-compile
+ make[3] -C feeds/packages/lang/python/python-packaging host-compile
+ make[3] -C feeds/packages/lang/python/python-pyproject-hooks host-compile
  make[3] -C feeds/packages/utils/bluez compile
  make[3] -C feeds/packages/net/iputils compile
  make[3] -C feeds/packages/utils/lxc compile
@@ -192,8 +194,7 @@ make[2]: Leaving directory '/home/runner/work/ZWRT/ZWRT/scripts/config'
  make[3] -C package/network/utils/iwinfo compile
  make[3] -C feeds/packages/net/cgi-io compile
  make[3] -C feeds/luci/protocols/luci-proto-gre compile
- make[3] -C feeds/packages/lang/python/python-packaging host-compile
- make[3] -C feeds/packages/lang/python/python-pyproject-hooks host-compile
+ make[3] -C feeds/packages/lang/python/python-build host-compile
  make[3] -C package/network/utils/iproute2 compile
  make[3] -C package/network/ipv6/odhcp6c compile
  make[3] -C package/network/services/dnsmasq compile
@@ -203,7 +204,7 @@ make[2]: Leaving directory '/home/runner/work/ZWRT/ZWRT/scripts/config'
  make[3] -C package/zte/zte-pon-tools compile
  make[3] -C package/zte/npu-qos compile
  make[3] -C package/utils/ucode compile
- make[3] -C feeds/packages/lang/python/python-build host-compile
+ make[3] -C feeds/packages/lang/python/python-wheel host-compile
  make[3] -C package/libs/uclient compile
  make[3] -C package/fxfall/zmesh/zmesh compile
  make[3] -C package/utils/fwupdate compile
@@ -215,6 +216,7 @@ make[2]: Leaving directory '/home/runner/work/ZWRT/ZWRT/scripts/config'
  make[3] -C package/network/config/firewall4 compile
  make[3] -C feeds/luci/libs/rpcd-mod-rrdns compile
  make[3] -C package/network/services/uhttpd compile
+ make[3] -C feeds/packages/lang/python/python-setuptools host-compile
     ERROR: package/fxfall/zmesh/zmesh failed to build.
 make -r world: build failed. Please re-run make with -j1 V=s or V=sc for a higher verbosity level to see what's going on
 make: *** [/home/runner/work/ZWRT/ZWRT/include/toplevel.mk:240: world] Error 1
