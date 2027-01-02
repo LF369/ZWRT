@@ -1,4 +1,4 @@
-# rebuild trigger 2027-01-02 (actions re-enable attempt)
+# rebuild trigger 2027-01-02 (attempt 2)
 name: Build ZWRT f7005mv3 firmware
 
 on:
