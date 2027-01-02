@@ -195,8 +195,15 @@ jobs:
           # --- 补丁：zmesh 的 -Werror 在 GCC 14 下会拦截两类警告 ---
           # 整体降级 -Werror -> -Wno-error，并用 g 标志替换所有出现
           sed -i 's/-Werror/-Wno-error/g' package/fxfall/zmesh/zmesh/Makefile
+          # --- 修复上游 bug：DYN_MODS 漏了 xxeasymesh，导致 mod_xxeasymesh.so 从不生成 ---
+          # （zmesh-mod-xxeasymesh 包已定义，但动态模块列表没有它，install 时找不到 .so）
+          if ! grep -q '^DYN_MODS := .*xxeasymesh' package/fxfall/zmesh/zmesh/Makefile; then
+            sed -i '/^DYN_MODS := / s/$/ xxeasymesh/' package/fxfall/zmesh/zmesh/Makefile
+          fi
           echo "=== patched zmesh TARGET_CFLAGS ===" | tee /tmp/zmesh-patch.txt
           grep -n "TARGET_CFLAGS +=" package/fxfall/zmesh/zmesh/Makefile | tee -a /tmp/zmesh-patch.txt
+          echo "=== patched zmesh DYN_MODS ===" | tee -a /tmp/zmesh-patch.txt
+          grep -n "DYN_MODS :=" package/fxfall/zmesh/zmesh/Makefile | tee -a /tmp/zmesh-patch.txt
           if grep -q -- "-Werror" package/fxfall/zmesh/zmesh/Makefile; then
             echo "::warning::Makefile 里仍有 -Werror 残留（sed 未完全生效）" | tee -a /tmp/zmesh-patch.txt
           fi
